@@ -10,8 +10,8 @@ from pathlib import Path
 src_dir = Path(__file__).parent.parent / "src"
 sys.path.insert(0, str(src_dir))
 
-from web_server import run_server
-from config import SERVER_HOST, SERVER_PORT, LOG_LEVEL, LOG_FORMAT
+from src.web_server import run_server
+from config import LOG_LEVEL, LOG_FORMAT
 
 
 def setup_logging():

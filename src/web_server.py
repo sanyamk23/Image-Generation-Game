@@ -58,6 +58,8 @@ class GameRequestHandler(http.server.BaseHTTPRequestHandler):
                 self.serve_level_page(path)
             elif path.startswith("/static/"):
                 self.serve_static_file(path)
+            elif path == "/welcome":
+                self.handle_welcome()
             else:
                 self.send_error(404, "Page not found")
 
@@ -84,9 +86,26 @@ class GameRequestHandler(http.server.BaseHTTPRequestHandler):
             with open(template_path, "r", encoding="utf-8") as f:
                 content = f.read()
 
-            # Inject levels data
-            levels_json = json.dumps(LEVELS)
-            content = content.replace("{{ levels|tojson }}", levels_json)
+            # Generate level cards HTML
+            levels_html = ""
+            for level_id, level_data in LEVELS.items():
+                difficulty_class = level_data["name"].lower()
+                levels_html += f"""
+                <div class="level-card">
+                    <h2>Level {level_id}: {level_data["name"]}</h2>
+                    <span class="level-difficulty {difficulty_class}">{level_data["name"]}</span>
+                    <p class="description">{level_data["description"]}</p>
+                    <div class="level-stats">
+                        <span>Prompts: {level_data["prompt_limit"]}</span>
+                    </div>
+                    <a href="/level/{level_id}" class="level-button">Play Level {level_id}</a>
+                </div>
+                """
+
+            # Insert level cards into the template
+            content = content.replace(
+                "<!-- Level cards will be inserted here by the server -->", levels_html
+            )
 
             self.send_response(200)
             self.send_header("Content-type", "text/html; charset=utf-8")
@@ -186,54 +205,64 @@ class GameRequestHandler(http.server.BaseHTTPRequestHandler):
     def handle_generate_request(self):
         """Handle image generation and comparison request"""
         try:
+            logger.info("Starting generate request processing")
+
             # Parse form data
+            environ = {
+                "REQUEST_METHOD": "POST",
+                "CONTENT_LENGTH": self.headers.get("Content-Length", "0"),
+            }
             form = cgi.FieldStorage(
-                fp=self.rfile, headers=self.headers, environ={"REQUEST_METHOD": "POST"}
+                fp=self.rfile, headers=self.headers, environ=environ
             )
+            logger.info("Form data parsed")
 
             # Extract data
             level_id = form.getvalue("level_id")
             if not level_id or not level_id.isdigit():
+                logger.error(f"Invalid level ID: {level_id}")
                 self.send_json_error("Invalid level ID", 400)
                 return
 
             level_id = int(level_id)
+            logger.info(f"Level ID: {level_id}")
 
             # Get prompts
             prompts = []
-            prompt_index = 0
-            while True:
-                prompt_key = (
-                    f"prompt[{prompt_index}]"
-                    if f"prompt[{prompt_index}]" in form
-                    else f"prompt"
-                )
-                if prompt_key in form:
-                    prompt_value = form.getvalue(prompt_key)
-                    if prompt_value:
-                        prompts.append(prompt_value)
-                    prompt_index += 1
-                else:
-                    break
 
-            # Alternative: check for multiple prompt fields
-            if not prompts:
-                prompt_values = form.getlist("prompt")
-                prompts = [p for p in prompt_values if p.strip()]
+            # Check for multiple prompt fields first
+            prompt_values = form.getlist("prompt")
+            if prompt_values:
+                prompts = [p.strip() for p in prompt_values if p.strip()]
+            else:
+                # Check for indexed prompts
+                prompt_index = 0
+                while f"prompt[{prompt_index}]" in form:
+                    prompt_value = form.getvalue(f"prompt[{prompt_index}]")
+                    if prompt_value and prompt_value.strip():
+                        prompts.append(prompt_value.strip())
+                    prompt_index += 1
+
+            logger.info(f"Prompts received: {prompts}")
 
             # Validate prompts
             try:
                 valid_prompts = validate_prompts(prompts, level_id)
+                logger.info(f"Prompts validated: {valid_prompts}")
             except GameError as e:
+                logger.error(f"Prompt validation failed: {str(e)}")
                 self.send_json_error(str(e), 400)
                 return
 
             # Combine prompts
             combined_prompt = combine_prompts(valid_prompts)
+            logger.info(f"Combined prompt: {combined_prompt}")
 
             # Generate image
             try:
+                logger.info("Starting image generation")
                 generated_image_url = generate_image(combined_prompt)
+                logger.info(f"Image generated: {generated_image_url}")
             except ImageGenerationError as e:
                 logger.error(f"Image generation failed: {str(e)}")
                 self.send_json_error("Failed to generate image", 500)
@@ -242,12 +271,15 @@ class GameRequestHandler(http.server.BaseHTTPRequestHandler):
             # Get target image URL
             level_config = get_level_config(level_id)
             target_url = level_config["target_image_url"]
+            logger.info(f"Target image URL: {target_url}")
 
             # Calculate similarity
             try:
+                logger.info("Starting image comparison")
                 similarity = calculate_similarity(
                     download_image(target_url), download_image(generated_image_url)
                 )
+                logger.info(f"Similarity calculated: {similarity}%")
             except ImageProcessingError as e:
                 logger.error(f"Image comparison failed: {str(e)}")
                 self.send_json_error("Failed to compare images", 500)
@@ -255,6 +287,7 @@ class GameRequestHandler(http.server.BaseHTTPRequestHandler):
 
             # Calculate score
             score_info = calculate_score(similarity, level_id, len(valid_prompts))
+            logger.info(f"Score calculated: {score_info}")
 
             # Return response
             response_data = {
@@ -265,10 +298,11 @@ class GameRequestHandler(http.server.BaseHTTPRequestHandler):
                 "level": level_id,
             }
 
+            logger.info("Sending response")
             self.send_json_response(response_data)
 
         except Exception as e:
-            logger.error(f"Generate request error: {str(e)}")
+            logger.error(f"Generate request error: {str(e)}", exc_info=True)
             self.send_json_error("Internal server error", 500)
 
     def send_json_response(self, data: Dict[str, Any], status: int = 200):
@@ -282,6 +316,12 @@ class GameRequestHandler(http.server.BaseHTTPRequestHandler):
     def send_json_error(self, message: str, status: int = 400):
         """Send JSON error response"""
         self.send_json_response({"error": message}, status)
+
+    def handle_welcome(self):
+        """Handle welcome endpoint"""
+        logger.info(f"Request received: {self.command} {self.path}")
+        response_data = {"message": "Welcome to the AI Image Match Game!"}
+        self.send_json_response(response_data)
 
 
 def run_server(host: str = SERVER_HOST, port: int = SERVER_PORT):

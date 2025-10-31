@@ -18,8 +18,8 @@
 ## Step 5: Update requirements.txt ✅
 - Remove Flask, keep requests, pillow, scikit-image, numpy.
 
-## Step 6: Update README.md ✅
-- Update setup instructions to reflect pure Python server.
+## Step 6: Create README.md ✅
+- Provide project description, setup instructions, usage, and any other relevant info for GitHub.
 
 ## Step 7: Install dependencies ✅
 - Run pip install -r requirements.txt to install required packages (in virtual environment).

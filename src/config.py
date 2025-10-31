@@ -8,7 +8,7 @@ SERVER_HOST = os.environ.get("SERVER_HOST", "localhost")
 SERVER_PORT = int(os.environ.get("SERVER_PORT", "8000"))
 
 # Stable Horde API Configuration
-STABLE_HORDE_API_KEY = os.environ.get("STABLE_HORDE_API_KEY", "1GknAs4ZzddHOa5Rik0spA")
+STABLE_HORDE_API_KEY = os.environ.get("STABLE_HORDE_API_KEY", "")
 STABLE_HORDE_BASE_URL = os.environ.get(
     "STABLE_HORDE_BASE_URL", "https://stablehorde.net/api/v2"
 )
